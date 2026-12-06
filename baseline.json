@@ -1,0 +1,10 @@
+{
+  "resources/_common/wpfg/fonts/MalgunGothic.ttf": "0086c19e81d293a542e7d75564c645fb58070cc850aefebf8fa1c397858e510c",
+  "resources/_common/wpfg/WPFUI/Common/Resources/Fonts/MalgunGothic.ttf": "0086c19e81d293a542e7d75564c645fb58070cc850aefebf8fa1c397858e510c",
+  "resources/_common/wpfg/fonts/Georgia.ttf": "38dffcaf1fac89492f7c56c600a14daf36ae42f7c21985cd4134ae113124a58f",
+  "resources/_common/wpfg/fonts/XBOX LOGO.ttf": "d1f1ffaf88096c87035331c3fcabf299615b25fdcc41b3e7a2c45449df01dbee",
+  "resources/_common/wpfg/SystemResourcesFont.xaml": "f5fd14a0ee0ea5d51980bb188f5df4f79fb72923fcb9ed837451ce5aef34347b",
+  "resources/_common/wpfg/WPFUI/Common/Resources/Fonts.xaml": "a3568cdf442dbdb521e930f7809613fa7822a1a75b5496bc03bbba45fc579592",
+  "resources/_common/fonts/basic_bold_16.dds": "935368e992eceb819b5c2263422a5500222188feaeab6f6976e75c47a3d79e52",
+  "resources/_common/fonts/basic_bold_16.fnt": "ff1d4fce9cf6d67055baeb851d5580d7c51a67f36f19596f094fe9596730a79b"
+}

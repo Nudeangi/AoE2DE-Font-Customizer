@@ -1,0 +1,22 @@
+Backup/
+Output/
+settings.json
+atlas_settings.json
+__pycache__/
+*.pyc
+
+retention_settings.json
+
+ui_preferences.json
+
+.build_venv/
+build_work/
+build_reports/
+dist/
+startup_error.log
+
+# Local tests and release artifacts
+self_test*.json
+*.zip
+SHA256SUMS.txt
+*.log

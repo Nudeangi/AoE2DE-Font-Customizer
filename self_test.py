@@ -1,0 +1,189 @@
+"""Non-destructive build smoke test: no game installation is opened or modified."""
+import hashlib
+import io
+import json
+import os
+import sys
+import tempfile
+import traceback
+from pathlib import Path
+
+
+def test_font(cff=False):
+    from fontTools.fontBuilder import FontBuilder
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.pens.t2CharStringPen import T2CharStringPen
+    names = ['.notdef'] + ['g%d' % i for i in range(48, 58)] + ['g65']
+    fb = FontBuilder(1000, isTTF=not cff)
+    fb.setupGlyphOrder(names)
+    fb.setupCharacterMap({int(n[1:]): n for n in names[1:]})
+    shapes = {}
+    for n in names:
+        p = T2CharStringPen(600, None) if cff else TTGlyphPen(None)
+        if n != '.notdef':
+            p.moveTo((50, 0)); p.lineTo((500, 0)); p.lineTo((500, 700)); p.lineTo((50, 700)); p.closePath()
+        shapes[n] = p.getCharString() if cff else p.glyph()
+    if cff:
+        fb.setupCFF('AoE2Test', {'FullName': 'AoE2 Test', 'FamilyName': 'AoE2 Test', 'Weight': 'Regular'}, shapes, {})
+    else:
+        fb.setupGlyf(shapes)
+    fb.setupHorizontalMetrics({n: (600, 50 if n != '.notdef' else 0) for n in names})
+    fb.setupHorizontalHeader(ascent=800, descent=-200)
+    fb.setupNameTable({'familyName': 'AoE2 Test', 'styleName': 'Regular', 'uniqueFontIdentifier': 'AoE2 Test', 'fullName': 'AoE2 Test', 'psName': 'AoE2Test'})
+    fb.setupOS2(sTypoAscender=800, sTypoDescender=-200, usWinAscent=800, usWinDescent=200)
+    fb.setupPost()
+    out = io.BytesIO(); fb.save(out); return out.getvalue()
+
+
+def test_game_process_guard():
+    from core import check_game_processes
+    import csv
+    def listing(*names):
+        buf=io.StringIO()
+        writer=csv.writer(buf,quoting=csv.QUOTE_ALL)
+        for pid,name in enumerate(names,100):
+            writer.writerow((name,str(pid),'Console','1','10,000 K'))
+        return buf.getvalue()
+    for names in (('AoE2DE_Font_Customizer.exe',),
+                  ('AoE2DE_Font_Customizer.exe','aoe2de_helper.exe','python.exe'),
+                  ('AOE2DE_S.exe.bak','NotAoE2DE.exe')):
+        check_game_processes(listing(*names))
+    check_game_processes('\r\n'+listing('AoE2DE_Font_Customizer.exe')+'\r\n')
+    # Match image names only, never a different CSV field.
+    check_game_processes('"python.exe","100","AoE2DE_s.exe","1","10,000 K"')
+    for name in ('AoE2DE_s.exe','AOE2DE_S.EXE','AoE2DE.exe','aoe2de.EXE'):
+        try:
+            check_game_processes(listing('AoE2DE_Font_Customizer.exe',name))
+        except RuntimeError as exc:
+            assert str(exc)=='Close AoE2 DE before applying/restoring.'
+        else:
+            raise AssertionError('Game process not blocked: '+name)
+    for invalid in ('','INFO: No tasks','"python.exe","not a PID","Console","1","1 K"'):
+        try:
+            check_game_processes(invalid)
+        except RuntimeError as exc:
+            assert str(exc)=='Could not verify running processes. No changes.'
+        else:
+            raise AssertionError('Invalid process list allowed')
+
+
+def test_build_compatibility():
+    # Synthetic installation: real hashes, manifests, backup and transaction
+    # logic, but no actual game files and no generator invocation.
+    from unittest.mock import patch
+    import core, manager
+    from manager import Manager, GROUPS, ORIGINAL, digest
+    with tempfile.TemporaryDirectory(prefix='aoe2-build-guard-') as tmp:
+        base=Path(tmp); root=base/'steamapps'/'common'/'AoE2DE'
+        manifest=root.parent.parent/'appmanifest_813780.acf'
+        original_bytes={k:('fixture:'+k).encode() for m in ORIGINAL.values() for k in m}
+        original_bytes[core.FNT]=b'fixture FNT'
+        fixture={g:{k:hashlib.sha256(original_bytes[k]).hexdigest() for k in m} for g,m in ORIGINAL.items()}
+        ui_hashes={**fixture['ui'],core.FNT:hashlib.sha256(original_bytes[core.FNT]).hexdigest()}
+        for k,b in original_bytes.items():
+            p=root/k;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
+        def set_build(value):
+            if value is None:manifest.unlink(missing_ok=True)
+            else:manifest.write_text('"buildid" "'+value+'"\n"TargetBuildID" "'+value+'"',encoding='utf-8')
+        def new():return Manager(root,base/'backup',log=lambda _:None)
+        def blocked(fn, text):
+            try:fn()
+            except RuntimeError as exc:assert text in str(exc),str(exc)
+            else:raise AssertionError('Unexpectedly allowed: '+text)
+        def snapshot():return {k:digest(root/k) for k in original_bytes}
+        with patch.object(manager,'ORIGINAL',fixture), patch.object(core,'EXPECTED',ui_hashes), patch.object(core,'game_closed',lambda:None), patch.object(Manager,'auto_cleanup',lambda self:True):
+            for value in (core.BUILD,'26249352','99999999',None):
+                set_build(value);m=new();s=m.load();before=m.preflight(s,GROUPS)
+                assert before==fixture and m.status()=='original'
+                assert 'reference: '+core.BUILD in m.legacy.log.read_text(encoding='utf-8')
+            set_build('26249352'); m=new(); s=m.load(); before=m.preflight(s,GROUPS)
+            m.ensure_backups(s,before)
+            # Real journaled write and restore with a synthetic custom atlas page.
+            g='combined'; k=next(k for k in fixture[g] if k.endswith('.DDS'))
+            after={g:dict(before[g])};after[g][k]=m.stash_bytes(b'fixture custom page')
+            m.commit(s,{g:before[g]},after)
+            assert new().status()=='custom'
+            assert new().restore((g,)) and snapshot()=={k:hashlib.sha256(b).hexdigest() for k,b in original_bytes.items()}
+            # Same or unknown build must never permit a mismatching managed file.
+            for value in (core.BUILD,'26249352','99999999'):
+                set_build(value); p=root/k;p.write_bytes(b'changed externally'); old=snapshot(); m=new()
+                blocked(lambda:m.preflight(m.load(),(g,)),'baseline mismatch')
+                blocked(lambda:m.restore((g,)),'baseline mismatch')
+                assert snapshot()==old and m.status()=='external';p.write_bytes(original_bytes[k])
+            set_build('26249352');p=root/core.FNT;p.write_bytes(b'changed FNT');m=new()
+            blocked(lambda:m.preflight(m.load(),('ui',)),'Unexpected basic_bold_16.fnt');p.write_bytes(original_bytes[core.FNT])
+            extra=root/(core.S+'combined_9999.DDS');extra.write_bytes(b'external page');m=new()
+            blocked(lambda:m.preflight(m.load(),(g,)),'baseline mismatch');assert extra.exists();extra.unlink()
+            m=new();s=m.load();before=m.preflight(s,(g,)); h=fixture[g][k];blob=m.blob(h);blob.write_bytes(b'corrupt backup')
+            blocked(lambda:m.ensure_backups(s,before),'Missing/damaged backup');blob.write_bytes(original_bytes[k])
+            m=new();m.check_build();set_build('99999999')
+            blocked(m.check_build,'Steam build changed during operation')
+
+
+def run(report):
+    results = {'frozen': bool(getattr(sys, 'frozen', False)), 'checks': []}
+    try:
+        import tkinter as tk
+        from PIL import Image, ImageDraw, ImageFont, ImageTk
+        from fontTools.ttLib import TTFont
+        import PIL, fontTools
+        import atlas, core, manager, retention, i18n, converters
+        from gui import App, VERSION
+        from runtime_paths import BASE, RESOURCES, FROZEN
+        results.update(version=VERSION, python=sys.version.split()[0], pillow=PIL.__version__, fonttools=fontTools.__version__)
+        assert BASE == (Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent)
+        assert core.BASE == atlas.BASE == manager.BASE == BASE
+        assert i18n.SETTINGS.parent == atlas.SETTINGS.parent == retention.SETTINGS.parent == BASE
+        if FROZEN:
+            assert RESOURCES != BASE or os.name == 'nt'
+        for n in ('AtlasGenerator.cs','GenerateAtlas.ps1','atlas.py','baseline.json','atlas_baseline.json','licenses/FontGenerator-MIT.txt'):
+            assert (RESOURCES/n).is_file(), n
+        assert len(i18n.LANGS)==10 and all(set(t)==set(i18n.T['en']) for t in i18n.T.values())
+        results['checks'].append('bundled resources, data paths, ten translations')
+        test_game_process_guard()
+        results['checks'].append('process guard regression: exact game image names, customizer allowed, invalid listing blocked')
+        test_build_compatibility()
+        results['checks'].append('build compatibility regression: reference/different/missing build, managed hashes, backup protection, journaled apply/restore, mid-operation build change')
+        if os.name == 'nt':
+            # In the frozen smoke test the real EXE name is present in tasklist.
+            # Keep AoE2 DE closed while building. This does not touch game files.
+            core.game_closed()
+            results['checks'].append('Windows live tasklist game guard (game closed)')
+        root = tk.Tk(); root.withdraw()
+        try:
+            app = App(root)
+            for lang in i18n.LANGS:
+                app.lang = lang; app.render(); root.update_idletasks()
+            results['checks'].append('Tk main window in all ten languages')
+            for cff in (False, True):
+                raw = test_font(cff); normalized = converters.normalize(raw)
+                assert 'glyf' in TTFont(io.BytesIO(normalized))
+                aliased = converters.alias(normalized, 'AoE2CustomUI', 'AoE2CustomUI')
+                assert TTFont(io.BytesIO(aliased))['name'].getDebugName(1)=='AoE2CustomUI'
+                img = Image.new('RGB',(150,70),'white')
+                ImageDraw.Draw(img).text((0,0),'0123456789',font=ImageFont.truetype(io.BytesIO(raw),20),fill='black')
+                photo=ImageTk.PhotoImage(img,master=root)
+                assert photo.width()==150
+            results['checks'].append('synthetic TTF/OTF normalization, alias and Pillow/Tk preview')
+        finally:
+            root.destroy()
+        with tempfile.TemporaryDirectory(prefix='aoe2-self-test-') as tmp:
+            old = atlas.BASE
+            try:
+                atlas.BASE=Path(tmp)
+                path=Path(tmp)/'test.ttf'; path.write_bytes(test_font())
+                if os.name == 'nt':
+                    # Uses the real original WPF generator, not a mock, with no game files.
+                    out=atlas.generate(path,0.8,0.1,1024,64,8,('combined',),lambda s:None)
+                    n,pages,size=atlas.validate_generated(out/'combined',1024)
+                    assert n>0 and pages>0 and size==64
+                    results['checks'].append('Windows PowerShell/WPF synthetic TTF atlas generation')
+                else:
+                    results['checks'].append('Windows WPF skipped (non-Windows)')
+            finally:
+                atlas.BASE=old
+        results['status']='PASS'
+    except BaseException:
+        results['status']='FAIL'; results['error']=traceback.format_exc()
+    report.write_text(json.dumps(results,ensure_ascii=False,indent=2),encoding='utf-8')
+    return 0 if results['status']=='PASS' else 1
