@@ -1,0 +1,68 @@
+Additional Conditions for this Windows binary build
+---------------------------------------------------
+
+This program is linked with and uses Microsoft Distributable Code,
+copyrighted by Microsoft Corporation. The Microsoft Distributable Code
+is embedded in each .exe, .dll and .pyd file as a result of running
+the code through a linker.
+
+If you further distribute programs that include the Microsoft
+Distributable Code, you must comply with the restrictions on
+distribution specified by Microsoft. In particular, you must require
+distributors and external end users to agree to terms that protect the
+Microsoft Distributable Code at least as much as Microsoft's own
+requirements for the Distributable Code. See Microsoft's documentation
+(included in its developer tools and on its website at microsoft.com)
+for specific details.
+
+Redistribution of the Windows binary build of the Python interpreter
+complies with this agreement, provided that you do not:
+
+- alter any copyright, trademark or patent notice in Microsoft's
+Distributable Code;
+
+- use Microsoft's trademarks in your programs' names or in a way that
+suggests your programs come from or are endorsed by Microsoft;
+
+- distribute Microsoft's Distributable Code to run on a platform other
+than Microsoft operating systems, run-time technologies or application
+platforms; or
+
+- include Microsoft Distributable Code in malicious, deceptive or
+unlawful programs.
+
+These restrictions apply only to the Microsoft Distributable Code as
+defined above, not to Python itself or any programs running on the
+Python interpreter. The redistribution of the Python interpreter and
+libraries is governed by the Python Software License included with this
+file, or by other licenses as marked.
+
+Applicable terms and redistributable file lists:
+https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
+https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
+https://visualstudio.microsoft.com/license-terms/
+
+End-user and distributor agreement for the bundled Microsoft components
+---------------------------------------------------------------------
+Before using or redistributing this Windows binary package, you must read
+and agree to the applicable Microsoft terms, including the restrictions
+above. If you do not agree, do not use or redistribute the binary package.
+You must preserve Microsoft copyright and other proprietary notices and
+comply with applicable Microsoft restrictions on copying, modification,
+reverse engineering (except where expressly permitted by applicable law),
+and redistribution. Any permitted onward distribution must retain these
+notices and require downstream distributors and end users to agree to
+terms that protect the Microsoft components at least as much as the
+applicable Microsoft terms. No additional license to Microsoft code is
+granted by this notice. Microsoft provides no warranty or support under
+the customizer's MIT license. In case of conflict, the applicable
+Microsoft terms control for the Microsoft components only.
+
+Microsoft Visual C++ Runtime license information:
+https://visualstudio.microsoft.com/license-terms/vs2022-cruntime/
+Python 3.13.17 Windows redistribution conditions:
+https://github.com/python/cpython/blob/v3.13.17/PC/crtlicense.txt
+
+The customizer source remains under MIT; this notice does not impose
+additional restrictions on that source or on other separately licensed
+components.

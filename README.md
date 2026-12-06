@@ -40,4 +40,8 @@ Windows x64에 Python 3.13 x64가 설치된 상태에서 게임을 종료하고 
 
 [MIT](LICENSE). Third-party components retain their own licenses ([licenses/](licenses/)). Fonts and game files are not covered by this license. The bundled Microsoft runtime remains subject to its own redistribution terms; see [the Windows runtime notice](licenses/native/Microsoft-Redistribution.txt).
 
+**Windows binary terms:** Before using or redistributing the Windows executable package, read and agree to the [Microsoft component terms](licenses/native/Microsoft-Redistribution.txt). If you do not agree, do not use or redistribute that package. These terms apply only to the Microsoft components, not to the MIT-licensed customizer source.
+
+**Windows 실행 파일 이용 조건:** 실행 파일 패키지를 사용하거나 재배포하기 전에 [Microsoft 구성 요소 이용 조건](licenses/native/Microsoft-Redistribution.txt)을 읽고 동의해야 합니다. 동의하지 않으면 해당 패키지를 사용하거나 재배포하지 마세요. 이 조건은 Microsoft 구성 요소에만 적용되며, 프로그램 소스의 MIT 라이선스는 변경되지 않습니다.
+
 Not an official product of or endorsed by Microsoft, World's Edge or OpenAI. Microsoft, World's Edge 및 OpenAI의 공식 제품이나 인증 프로그램이 아닙니다.
