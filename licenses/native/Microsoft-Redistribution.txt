@@ -41,3 +41,22 @@ Applicable terms and redistributable file lists:
 https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files
 https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution
 https://visualstudio.microsoft.com/license-terms/
+
+Build-specific scope (Windows 10/11 x64)
+---------------------------------------
+The customizer retains the unmodified VCRUNTIME140.dll and
+VCRUNTIME140_1.dll supplied with the CPython Windows installation.
+Windows supplies the UCRT and API-set contracts; this build does not
+bundle ucrtbase.dll or api-ms-win-core-/api-ms-win-crt- DLLs.
+The preceding CPython conditions remain applicable. The customizer MIT
+license does not grant rights to Microsoft's code. Use and further
+distribution of that code are subject to the applicable Microsoft terms.
+Origin and signature checks do not constitute a grant of redistribution
+rights.
+
+CPython Windows binary conditions (v3.13.17):
+https://github.com/python/cpython/blob/v3.13.17/PC/crtlicense.txt
+Microsoft UCRT deployment:
+https://learn.microsoft.com/en-us/cpp/windows/universal-crt-deployment
+Current Visual Studio redistribution documentation (consult applicable version):
+https://learn.microsoft.com/en-us/visualstudio/releases/2026/redistribution

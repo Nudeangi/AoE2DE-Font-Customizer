@@ -8,6 +8,8 @@
 
 - Correct the in-game font option label to Smooth Serif Font. / 인게임 폰트 설정 명칭을 부드러운 세리프 글꼴로 정정.
 
+- Restrict native DLL collection to approved Python locations and use Windows-provided UCRT/API sets. / DLL 수집 경로 검증 및 Windows 기본 UCRT/API Set 사용.
+
 ## v1.0.0
 
 - Initial public release. / 최초 공개 버전.

@@ -8,7 +8,7 @@ An unofficial tool for changing system UI and in-game fonts (TTF/OTF) in Age of 
 2. Close the game, check its installation path, select a font, confirm license compliance and apply.
 3. Close the game before switching or restoring fonts. Keep `Backup/` and restore originals before game updates or switching program versions.
 
-Windows PowerShell 5.1 and .NET Framework WPF are required. Steam reference build: 26272505; compatibility is checked against managed file hashes. The executable is unsigned; Windows SmartScreen or an additional security scan may appear. Verify the release checksum and do not disable security protection.
+Windows 10/11 x64, Windows PowerShell 5.1 and .NET Framework WPF are required. Steam reference build: 26272505; compatibility is checked against managed file hashes. The executable is unsigned; Windows SmartScreen or an additional security scan may appear. Verify the release checksum and do not disable security protection.
 
 ### Build from source
 
@@ -24,7 +24,7 @@ On Windows x64 with Python 3.13 x64 installed, close the game and run `Build_Win
 2. 게임 종료 후 설치 경로를 확인하고 폰트를 선택한 뒤 라이선스 준수를 확인하고 적용합니다.
 3. 폰트 전환 및 복구 전 게임을 종료합니다. `Backup/`을 보관하고 게임 업데이트 및 프로그램 버전 교체 전 원본을 복구합니다.
 
-Windows PowerShell 5.1 및 .NET Framework WPF가 필요합니다. Steam 기준 빌드: 26272505 (관리 대상 파일 해시 검사). 서명되지 않은 실행 파일이므로 SmartScreen 경고 또는 추가 보안 검사가 표시될 수 있습니다. 배포 체크섬을 확인하고 보안 기능을 끄지 마세요.
+Windows 10/11 x64, Windows PowerShell 5.1 및 .NET Framework WPF가 필요합니다. Steam 기준 빌드: 26272505 (관리 대상 파일 해시 검사). 서명되지 않은 실행 파일이므로 SmartScreen 경고 또는 추가 보안 검사가 표시될 수 있습니다. 배포 체크섬을 확인하고 보안 기능을 끄지 마세요.
 
 ### 소스 빌드
 

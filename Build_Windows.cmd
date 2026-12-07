@@ -1,6 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+set "PYTHONPATH="
+set "PYTHONHOME="
+set "PYTHONUSERBASE="
 set "MODE=onedir"
 if /i "%~1"=="onefile" set "MODE=onefile"
 if /i "%~1"=="onedir" set "MODE=onedir"
@@ -8,17 +11,17 @@ if not "%~1"=="" if /i not "%~1"=="onefile" if /i not "%~1"=="onedir" goto :usag
 if not exist ".build_venv\Scripts\python.exe" (
     where py >nul 2>&1
     if not errorlevel 1 (
-        py -3.13 -m venv .build_venv
+        py -3.13 -I -m venv .build_venv
     ) else (
-        python -m venv .build_venv
+        python -I -m venv .build_venv
     )
     if errorlevel 1 goto :fail
 )
-".build_venv\Scripts\python.exe" -c "import sys,struct; assert sys.version_info[:2]==(3,13) and struct.calcsize('P')==8, 'Python 3.13 x64 required for build'"
+".build_venv\Scripts\python.exe" -I -c "import sys,struct; assert sys.version_info[:2]==(3,13) and struct.calcsize('P')==8, 'Python 3.13 x64 required for build'"
 if errorlevel 1 goto :fail
-".build_venv\Scripts\python.exe" -m pip install --disable-pip-version-check --only-binary=:all: -r requirements-build.txt
+".build_venv\Scripts\python.exe" -I -m pip install --disable-pip-version-check --only-binary=:all: -r requirements-build.txt
 if errorlevel 1 goto :fail
-".build_venv\Scripts\python.exe" build_windows.py %MODE%
+".build_venv\Scripts\python.exe" -I build_windows.py %MODE%
 if errorlevel 1 goto :fail
 echo.
 echo Build and smoke test completed. See dist and build_reports.

@@ -31,6 +31,9 @@ components is subject to the applicable Microsoft terms; the MIT license
 of the customizer does not grant additional rights to Microsoft code.
 Distributors must verify the origin and redistribution rights of the
 actual Microsoft binaries before distribution and comply with those terms.
+Windows 10/11 x64 builds retain the two CPython-supplied VC runtime DLLs
+without modification and rely on Windows for the UCRT and API sets.
+The build checks native dependency origins and the VC runtime signatures.
 
 https://www.python.org/psf/license/
 https://www.tcl-lang.org/software/tcltk/license.html
