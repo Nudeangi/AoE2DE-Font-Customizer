@@ -9,7 +9,7 @@ import atlas, retention
 from manager import Manager, locked, GROUPS, FAMILIES
 from i18n import T, LANGS, initial_language, save_language
 
-VERSION='Release 1.0'
+VERSION='Release 1.0.1'
 BOLD=('Segoe UI',10,'bold')
 UI_PREFS=BASE/'ui_preferences.json'
 FONT_GENERATOR_URL='https://github.com/sgjsakura/AOE2DE-FontGenerator/releases'

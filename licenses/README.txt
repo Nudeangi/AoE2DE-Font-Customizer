@@ -34,6 +34,6 @@ actual Microsoft binaries before distribution and comply with those terms.
 
 https://www.python.org/psf/license/
 https://www.tcl-lang.org/software/tcltk/license.html
-https://pypi.org/project/Pillow/12.3.0/
+https://pypi.org/project/Pillow/13.0.0/
 https://pypi.org/project/fonttools/4.63.0/
 https://pyinstaller.org/en/stable/license.html

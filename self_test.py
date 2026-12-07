@@ -35,6 +35,30 @@ def test_font(cff=False):
     out = io.BytesIO(); fb.save(out); return out.getvalue()
 
 
+def test_pillow_atlas_conversion():
+    # Exercise the real conversion path with synthetic pixel data. Only the
+    # game-specific layout/hash parser is substituted; no game files are needed.
+    from unittest.mock import patch
+    from PIL import Image
+    import converters
+    width, height = 48, 24
+    original = Image.new('L', (width, height))
+    original.paste(128, (2, 3, 14, 19))
+    original.paste(192, (26, 3, 38, 19))
+    header = bytes(128)
+    dds = header + original.tobytes()
+    layout = (width, height, {65: (0, 0, 24, 24), 0x2603: (24, 0, 48, 24)})
+    for cff in (False, True):
+        source = converters.normalize(test_font(cff))
+        with patch.object(converters, 'rects', return_value=layout):
+            output, counts = converters.convert(dds, b'', source)
+        assert len(output) == len(dds) and output[:128] == header
+        assert counts['changed'] == 1 and counts['preserved'] == 1
+        converted = Image.frombytes('L', (width, height), output[128:])
+        assert converted.crop((0, 0, 24, 24)).getbbox()
+        assert converted.crop((24, 0, 48, 24)).tobytes() == original.crop((24, 0, 48, 24)).tobytes()
+
+
 def test_game_process_guard():
     from core import check_game_processes
     import csv
@@ -131,6 +155,8 @@ def run(report):
         from gui import App, VERSION
         from runtime_paths import BASE, RESOURCES, FROZEN
         results.update(version=VERSION, python=sys.version.split()[0], pillow=PIL.__version__, fonttools=fontTools.__version__)
+        if FROZEN:
+            assert PIL.__version__ == '13.0.0', 'Unexpected bundled Pillow version'
         assert BASE == (Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent)
         assert core.BASE == atlas.BASE == manager.BASE == BASE
         assert i18n.SETTINGS.parent == atlas.SETTINGS.parent == retention.SETTINGS.parent == BASE
@@ -140,6 +166,8 @@ def run(report):
             assert (RESOURCES/n).is_file(), n
         assert len(i18n.LANGS)==10 and all(set(t)==set(i18n.T['en']) for t in i18n.T.values())
         results['checks'].append('bundled resources, data paths, ten translations')
+        test_pillow_atlas_conversion()
+        results['checks'].append('Pillow small UI atlas conversion: synthetic TTF/OTF, preserved unmatched glyph, output size and header')
         test_game_process_guard()
         results['checks'].append('process guard regression: exact game image names, customizer allowed, invalid listing blocked')
         test_build_compatibility()

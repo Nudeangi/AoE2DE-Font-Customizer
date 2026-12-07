@@ -4,7 +4,6 @@ import importlib.metadata as metadata
 import json
 import io
 import marshal
-import re
 import zlib
 import os
 import platform
@@ -18,10 +17,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 APP = 'AoE2DE_Font_Customizer'
-VERSION = 'Release 1.0'
-TAG = 'v1.0.0'
+VERSION = 'Release 1.0.1'
+TAG = 'v1.0.1'
 BUNDLE_DATA = ('AtlasGenerator.cs', 'GenerateAtlas.ps1', 'atlas.py', 'baseline.json', 'atlas_baseline.json')
-BUILD_PINS = ('PyInstaller==6.22.3', 'Pillow==12.3.0', 'fonttools==4.63.0')
+BUILD_PINS = ('PyInstaller==6.22.3', 'Pillow==13.0.0', 'fonttools==4.63.0')
 
 
 def sha(path):
@@ -34,12 +33,28 @@ def sha(path):
 
 # Accept text documents with conventional license/notice basenames only.
 # A directory called "licenses" may contain executable Python code.
-NOTICE_NAME = re.compile(r'^(?:licen[cs]e|copying|notice|copyright|authors)(?:[._-][a-z0-9_-]+)*$', re.I)
+NOTICE_BASES = {'license', 'licence', 'copying', 'notice', 'copyright', 'authors'}
+NOTICE_CASE_MAP = str.maketrans({'İ': 'i', 'ı': 'i', 'ſ': 's', 'K': 'k'})
+NOTICE_CHARS = frozenset('abcdefghijklmnopqrstuvwxyz0123456789_-')
+
+
+def is_notice_name(name):
+    # Preserve the four additional Unicode letters accepted by re.I for [a-z].
+    name = name.translate(NOTICE_CASE_MAP).lower()
+    cut = next((i for i, ch in enumerate(name) if ch in '._-'), len(name))
+    if name[:cut] not in NOTICE_BASES:
+        return False
+    if cut == len(name):
+        return True
+    # The first separator can be dot, underscore or hyphen. Subsequent
+    # underscores/hyphens are ordinary suffix characters; dots delimit runs.
+    return all(part and all(ch in NOTICE_CHARS for ch in part)
+               for part in name[cut+1:].split('.'))
 NOTICE_SUFFIX = {'', '.txt', '.md', '.rst', '.terms', '.apache', '.bsd', '.external', '.mit', '.gpl', '.lgpl'}
 
 
 def is_notice(p):
-    if not NOTICE_NAME.fullmatch(p.name) or p.suffix.lower() not in NOTICE_SUFFIX:
+    if not is_notice_name(p.name) or p.suffix.lower() not in NOTICE_SUFFIX:
         return False
     try:
         data = p.read_bytes()
@@ -190,15 +205,15 @@ def main():
     report=reports/('self_test_'+stamp+'.json')
     proc=subprocess.run([str(test_exe),'--self-test',str(report)],cwd=smoke,timeout=600)
     result=json.loads(report.read_text(encoding='utf-8')) if report.exists() else {}
-    required_checks=('Windows PowerShell/WPF','process guard regression','Windows live tasklist game guard','build compatibility regression')
-    if proc.returncode or result.get('status')!='PASS' or result.get('frozen') is not True or result.get('version')!=VERSION or not all(any(required in x for x in result.get('checks',[])) for required in required_checks):
+    required_checks=('Pillow small UI atlas conversion','Windows PowerShell/WPF','process guard regression','Windows live tasklist game guard','build compatibility regression')
+    if proc.returncode or result.get('status')!='PASS' or result.get('frozen') is not True or result.get('version')!=VERSION or result.get('pillow')!='13.0.0' or not all(any(required in x for x in result.get('checks',[])) for required in required_checks):
         raise SystemExit('Frozen Windows smoke test failed. See '+str(report))
     for n in ('Backup','Output','settings.json','atlas_settings.json','retention_settings.json','ui_preferences.json'):
         if (test_exe.parent/n).exists():raise RuntimeError('Unexpected persistent test file: '+n)
     if mode=='onedir':shutil.copytree(exe.parent,out)
     else:out.mkdir();shutil.copy2(exe,out/exe.name)
     shutil.copytree(notices,out/'licenses')
-    for n in ('README.md','LICENSE'):
+    for n in ('README.md','LICENSE','CHANGELOG.md'):
         shutil.copy2(ROOT/n,out/n)
     # Build report has versions, hashes and checks, but no local paths.
     privacy=audit_release(out, [ROOT, Path.home(), Path(sys.prefix), Path(sys.base_prefix)])
