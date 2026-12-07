@@ -1,0 +1,82 @@
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 21 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: python
+            os: ubuntu-latest
+            build-mode: none
+          - language: csharp
+            os: windows-2022
+            build-mode: manual
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+
+      - name: Compile C# with WPF references for analysis only
+        if: matrix.language == 'csharp'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:GITHUB_WORKSPACE '.codeql-build'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $project = Join-Path $dir 'AtlasAnalysis.csproj'
+          @'
+          <Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" ToolsVersion="Current" DefaultTargets="Build">
+            <PropertyGroup>
+              <OutputType>Library</OutputType>
+              <AssemblyName>AtlasAnalysis</AssemblyName>
+              <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+              <OutputPath>bin\</OutputPath>
+              <UseSharedCompilation>false</UseSharedCompilation>
+            </PropertyGroup>
+            <ItemGroup>
+              <Reference Include="System" />
+              <Reference Include="System.Core" />
+              <Reference Include="WindowsBase" />
+              <Reference Include="PresentationCore" />
+              <Reference Include="PresentationFramework" />
+              <Reference Include="System.Xaml" />
+              <Compile Include="..\AtlasGenerator.cs" />
+            </ItemGroup>
+            <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+          </Project>
+          '@ | Set-Content -LiteralPath $project -Encoding utf8
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\Current\Bin\MSBuild.exe' | Select-Object -First 1
+          if (-not $msbuild -or -not (Test-Path -LiteralPath $msbuild)) { throw 'MSBuild not found' }
+          & $msbuild $project /t:Rebuild /p:UseSharedCompilation=false /nodeReuse:false /nologo
+          if ($LASTEXITCODE -ne 0) { throw "MSBuild failed: $LASTEXITCODE" }
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: '/language:${{ matrix.language }}'
