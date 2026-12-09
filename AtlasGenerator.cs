@@ -2,6 +2,7 @@
 // Copyright (c) 2020 Sakura Iris. MIT license: licenses/FontGenerator-MIT.txt.
 // Changes: standalone WPF renderer, per-page streaming, direct BGRA DDS output,
 // safe packing, finite empty glyph metadata, independent output directory.
+// v1.0.2: match the supplied upstream PNG/DDS RGB transfer; no geometry changes.
 using System;
 using System.IO;
 using System.Linq;
@@ -22,6 +23,15 @@ public static class AtlasGenerator {
             Context.DrawRectangle(Brushes.Black,null,new Rect(0,0,size,size));
         }
     }
+    private static byte[] LinearRgbTable() {
+        var table = new byte[256];
+        for (int i=0; i<256; i++) {
+            double s=i/255.0;
+            double linear=s<=0.04045 ? s/12.92 : Math.Pow((s+0.055)/1.055,2.4);
+            table[i]=(byte)Math.Round(linear*255.0,MidpointRounding.ToEven);
+        }
+        return table;
+    }
     private static void SavePage(Sheet sheet, int size, int page, string dir) {
         sheet.Context.Close();
         var bmp = new RenderTargetBitmap(size,size,96,96,PixelFormats.Pbgra32);
@@ -29,6 +39,13 @@ public static class AtlasGenerator {
         byte[] pixels = new byte[checked(size*size*4)];
         bmp.CopyPixels(pixels,size*4,0);
         // Opaque black background makes premultiplied BGRA identical to straight BGRA.
+        // Match the upstream sample's PNG -> linear RGB DDS transfer. Leave alpha unchanged.
+        byte[] linear = LinearRgbTable();
+        for (int i=0; i<pixels.Length; i+=4) {
+            pixels[i]=linear[pixels[i]];
+            pixels[i+1]=linear[pixels[i+1]];
+            pixels[i+2]=linear[pixels[i+2]];
+        }
         // Legacy DDS header matching the 1.1.0 generated sample, one mip level.
         uint[] header = {0x20534444,124,0x2100f,(uint)size,(uint)size,(uint)(size*4),1,1,
             0,0,0,0,0,0,0,0,0,0,0,32,65,0,32,0x00ff0000,0x0000ff00,0x000000ff,0xff000000,4096,0,0,0,0};

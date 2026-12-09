@@ -1,5 +1,5 @@
 """Unified, journaled file management. No game files are bundled."""
-import hashlib, json, os, re, shutil, tempfile
+import hashlib, json, os, re, shutil, tempfile, time, uuid
 from pathlib import Path
 from contextlib import contextmanager
 import core, atlas, retention
@@ -83,7 +83,17 @@ class Manager:
         return result
     def scan(self,g):
         return {k:digest(p) for k,p in self.paths(g).items()}
+    def retained_results(self,s):
+        # Metadata only: no new protected blobs and no change to retention counts.
+        snapshots=[s['current']]+s.get('history',[])
+        records={}
+        for ident,record in s.get('result_records',{}).items():
+            maps={g:m for g,m in record['groups'].items()
+                  if m!=ORIGINAL[g] and any(entry.get(g)==m for entry in snapshots)}
+            if maps:records[ident]={**record,'groups':maps}
+        return records
     def save(self,s):
+        if 'result_records' in s:s['result_records']=self.retained_results(s)
         core.atomic(self.mp,json.dumps(s,ensure_ascii=False,indent=2,sort_keys=True).encode('utf-8'))
     def validate_map(self,g,m):
         if not isinstance(m,dict) or any(not valid_name(g,k) or not isinstance(h,str) or not HASH.fullmatch(h) for k,h in m.items()):
@@ -113,6 +123,14 @@ class Manager:
         outputs=s.get('outputs',[]);active=s.get('active_outputs',{})
         if not isinstance(outputs,list) or any(not isinstance(n,str) or not retention.GEN.fullmatch(n) for n in outputs) or len(set(outputs))!=len(outputs):raise ValueError('Invalid generation history')
         if not isinstance(active,dict) or not set(active)<=set(FAMILIES) or any(n not in outputs for n in active.values()):raise ValueError('Invalid current generation reference')
+        records=s.get('result_records',{})
+        if not isinstance(records,dict):raise ValueError('Invalid result metadata')
+        for ident,r in records.items():
+            if not isinstance(ident,str) or not HASH.fullmatch(ident) or not isinstance(r,dict) or set(r)!= {'font','created','groups','generation','settings'}:raise ValueError('Invalid result record')
+            if not isinstance(r['font'],str) or not isinstance(r['created'],str) or not isinstance(r['groups'],dict) or not r['groups'] or not set(r['groups'])<=set(GROUPS):raise ValueError('Invalid result label/scope')
+            if r['generation'] is not None and (not isinstance(r['generation'],str) or not retention.GEN.fullmatch(r['generation'])):raise ValueError('Invalid result generation')
+            if not isinstance(r['settings'],dict):raise ValueError('Invalid result settings')
+            for g,m in r['groups'].items():self.validate_map(g,m)
         return s
     def load(self):
         if not self.mp.exists():
@@ -222,7 +240,7 @@ class Manager:
                 else:copy_atomic(self.blob(h),p,h)
         for g,m in after.items():
             if self.scan(g)!=m:raise RuntimeError('Write verification failed: '+g)
-    def commit(self,s,before,after,output=None):
+    def commit(self,s,before,after,output=None,record=None,record_id=None):
         core.game_closed();self.check_build()
         for g,m in before.items():
             if g=='ui' and digest(self.root/core.FNT)!=core.EXPECTED[core.FNT]:raise RuntimeError('Unexpected basic_bold_16.fnt')
@@ -248,7 +266,12 @@ class Manager:
             if g in FAMILIES:
                 if output is not None:active[g]=output.name
                 else:active.pop(g,None)
-        if output is not None:s.setdefault('outputs',[]).append(output.name)
+        if output is not None and output.name not in s.setdefault('outputs',[]):s['outputs'].append(output.name)
+        if record is not None:
+            # Content-addressed operation ID avoids duplicate entries for identical results.
+            ident=hashlib.sha256(json.dumps(after,sort_keys=True).encode('utf-8')).hexdigest()
+            s.setdefault('result_records',{})[ident]={**record,'groups':after,'generation':output.name if output is not None else None}
+        if record_id is not None and output is not None:s['result_records'][record_id]['generation']=output.name
         self.save(s)
     def cleanup(self,manual=False,include_untracked=False):
         policy=retention.read_settings()
@@ -285,8 +308,61 @@ class Manager:
                     after[g]=self.prepare_atlas(result,g,int(cfg['texture']),int(cfg['glyph']))
                     for name,h in after[g].items():self.log(name+' SHA-256: '+h)
         self.log('Applying verified files...')
-        self.commit(s,before,after,result)
+        settings=json.loads((result/'generation.json').read_text(encoding='utf-8')) if result else {}
+        record={'font':Path(font).name,'created':time.strftime('%Y-%m-%d %H:%M:%S'),'settings':settings}
+        self.commit(s,before,after,result,record)
         self.log('Applied: '+Path(font).name+' | '+', '.join(groups))
+        self.auto_cleanup()
+        return result
+    def list_results(self):
+        s=self.load()
+        if 'pending' in s:raise RuntimeError('Interrupted transaction. Use Restore before applying.')
+        return sorted(self.retained_results(s).items(),key=lambda item:(item[1]['created'],item[0]),reverse=True)
+    def result_output(self,s,record,after):
+        families=[g for g in FAMILIES if g in after]
+        if not families:return None
+        output=BASE/'Output'
+        if retention.unsafe(output):raise ValueError('Unsafe Output directory')
+        output.mkdir(exist_ok=True)
+        name=record['generation']
+        if name and name in s.get('outputs',[]):
+            existing=output/name
+            if existing.exists():
+                retention.verified_generation(existing)
+                for g in families:
+                    for k,h in after[g].items():
+                        if digest(existing/g/Path(k).name)!=h:raise RuntimeError('Stored generation differs from verified backup: '+k)
+                return existing
+        # Output may have been cleaned independently of backup operations.
+        # Reconstruct only from already verified blobs, not from the source font.
+        settings=dict(record['settings']);settings['families']=families
+        final=output/('Generation_'+time.strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:8])
+        staging=Path(tempfile.mkdtemp(prefix='.pending_',dir=output))
+        try:
+            for g in families:
+                folder=staging/g;folder.mkdir()
+                for k,h in after[g].items():copy_atomic(self.blob(h),folder/Path(k).name,h)
+            (staging/'generation.json').write_text(json.dumps(settings,ensure_ascii=False,indent=2),encoding='utf-8')
+            staging.rename(final)
+            try:retention.verified_generation(final)
+            except Exception:shutil.rmtree(final);raise
+            return final
+        finally:
+            if staging.exists():shutil.rmtree(staging)
+    def reapply(self,ident,expected):
+        core.game_closed();s=self.load()
+        record=self.retained_results(s).get(ident)
+        if record is None or record['groups']!=expected:raise RuntimeError('Saved result changed or is no longer retained. Reopen the list.')
+        after=record['groups'];groups=tuple(g for g in GROUPS if g in after)
+        before=self.preflight(s,groups)
+        for files in after.values():
+            for h in files.values():self.blob(h)
+        self.ensure_backups(s,before)
+        result=self.result_output(s,record,after)
+        # Use the normal journal. As with an ordinary apply, a failed operation
+        # may leave a verified unregistered output for the existing manual cleanup.
+        self.commit(s,before,after,result,record_id=ident)
+        self.log('Reapplied saved result: '+record['font']+' | '+', '.join(groups))
         self.auto_cleanup()
         return result
     def restore(self,groups):

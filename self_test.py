@@ -144,6 +144,70 @@ def test_build_compatibility():
             blocked(m.check_build,'Steam build changed during operation')
 
 
+
+def test_retained_results():
+    from unittest.mock import patch
+    import struct
+    import core, manager, atlas, retention
+    from manager import Manager, GROUPS, ORIGINAL, digest
+    with tempfile.TemporaryDirectory(prefix='aoe2-result-test-') as tmp:
+        base=Path(tmp);root=base/'game';output=base/'Output';output.mkdir()
+        original_bytes={k:('original:'+k).encode() for m in ORIGINAL.values() for k in m}
+        original_bytes[core.FNT]=b'original FNT'
+        orig={g:{k:hashlib.sha256(original_bytes[k]).hexdigest() for k in m} for g,m in ORIGINAL.items()}
+        ui_hashes={**orig['ui'],core.FNT:hashlib.sha256(original_bytes[core.FNT]).hexdigest()}
+        for k,b in original_bytes.items():
+            p=root/k;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b)
+        def new():return Manager(root,base/'Backup',log=lambda _:None)
+        def snapshot():return {g:new().scan(g) for g in GROUPS}
+        def blocked(fn):
+            try:fn()
+            except (RuntimeError,ValueError):return
+            raise AssertionError('Unsafe replay was not blocked')
+        def synthetic_ui(m,font,progress):
+            files=dict(orig['ui']);files[core.EXTRAS[0]]=m.stash_bytes(font.read_bytes());return files
+        def synthetic_atlas(font,scale,offset,texture,glyph,space,families,progress):
+            name='Generation_20261209_000000_'+('aaaaaaaa' if font.name=='A.ttf' else 'bbbbbbbb')
+            dest=output/name;dest.mkdir()
+            header=[0x20534444,124,0x2100f,texture,texture,texture*4,1,1]+[0]*11+[32,65,0,32,0xff0000,0xff00,0xff,0xff000000,4096,0,0,0,0]
+            assert len(header)==32
+            box=atlas.HEADER.pack(2,1,1,float(glyph))+atlas.RECORD.pack(1,1,0,1/texture,0,1/texture,0,0,0,1)+atlas.MAP.pack(65,0)
+            for g in families:
+                folder=dest/g;folder.mkdir();(folder/(g+'.box')).write_bytes(box)
+                value=65 if font.name=='A.ttf' else 66
+                (folder/(g+'_0000.DDS')).write_bytes(struct.pack('<32I',*header)+bytes((value,value,value,255))*texture*texture)
+            meta=dict(font=font.name,scale=scale,offset=offset,texture=texture,glyph=glyph,space=space,families=list(families),mappings=1,pages_per_family=1)
+            (dest/'generation.json').write_text(json.dumps(meta),encoding='utf-8')
+            return dest
+        policy={'enabled':True,'backups':3,'outputs':0}
+        with patch.object(manager,'ORIGINAL',orig),patch.object(core,'EXPECTED',ui_hashes),patch.object(core,'game_closed',lambda:None),patch.object(manager,'BASE',base),patch.object(core,'BASE',base),patch.object(retention,'read_settings',lambda:policy),patch.object(Manager,'prepare_ui',synthetic_ui),patch.object(atlas,'generate',synthetic_atlas):
+            a=base/'A.ttf';b=base/'B.ttf';a.write_bytes(b'A');b.write_bytes(b'B');cfg=dict(atlas.DEFAULTS,texture='1024')
+            assert not new().list_results()
+            old=new().apply(GROUPS,a,cfg);first=snapshot();ident,record=new().list_results()[0];assert record['groups']==first
+            hashes={h:digest(new().blob(h)) for g in GROUPS for h in orig[g].values()}
+            new().apply(GROUPS,b,cfg);second=snapshot();assert first!=second and not old.exists() # output retention independent
+            a.unlink();b.unlink() # no source fonts needed for replay
+            # Reapply full result, recreate cleaned output from retained verified blobs.
+            result=new().reapply(ident,first);assert snapshot()==first and result.exists();assert retention.verified_generation(result)
+            assert all(new().load()['active_outputs'][g]==result.name for g in GROUPS if g!='ui')
+            assert hashes=={h:digest(new().blob(h)) for h in hashes}
+            # Reusing same output must not duplicate generation registration.
+            assert new().reapply(ident,first)==result
+            assert new().load()['outputs'].count(result.name)==1
+            # Game guard, external file edits, invalid selection, corrupt backup block any write.
+            with patch.object(core,'game_closed',side_effect=RuntimeError('game running')):blocked(lambda:new().reapply(ident,first))
+            target=root/core.EXTRAS[0];saved=target.read_bytes();target.write_bytes(b'external');blocked(lambda:new().reapply(ident,first));assert target.read_bytes()==b'external';target.write_bytes(saved)
+            blocked(lambda:new().reapply(ident,{'ui':first['ui']}))
+            h=first['ui'][core.EXTRAS[0]];blob=new().blob(h);saved=blob.read_bytes();blob.write_bytes(b'damaged');blocked(lambda:new().reapply(ident,first));blob.write_bytes(saved);assert snapshot()==first
+            new().restore(GROUPS);assert snapshot()==orig;assert hashes=={h:digest(new().blob(h)) for h in hashes}
+            # Reapply after restore; retained snapshot stays available under existing policy.
+            new().reapply(ident,first);assert snapshot()==first
+            # Existing retention policy 0 removes previous result metadata and protects active data.
+            policy['backups']=0;new().cleanup(manual=True);assert all(r['groups']==first for _,r in new().list_results())
+            new().restore(GROUPS);assert snapshot()==orig and not new().list_results();blocked(lambda:new().reapply(ident,first))
+            assert hashes=={h:digest(new().blob(h)) for h in hashes}
+
+
 def run(report):
     results = {'frozen': bool(getattr(sys, 'frozen', False)), 'checks': []}
     try:
@@ -172,6 +236,8 @@ def run(report):
         results['checks'].append('process guard regression: exact game image names, customizer allowed, invalid listing blocked')
         test_build_compatibility()
         results['checks'].append('build compatibility regression: reference/different/missing build, managed hashes, backup protection, journaled apply/restore, mid-operation build change')
+        test_retained_results()
+        results['checks'].append('retained-result regression: real journal, reuse and recreation, original protection, cleanup, stale selection and damaged backup guards')
         if os.name == 'nt':
             # In the frozen smoke test the real EXE name is present in tasklist.
             # Keep AoE2 DE closed while building. This does not touch game files.
@@ -206,6 +272,16 @@ def run(report):
                     n,pages,size=atlas.validate_generated(out/'combined',1024)
                     assert n>0 and pages>0 and size==64
                     results['checks'].append('Windows PowerShell/WPF synthetic TTF atlas generation')
+                    # Every color channel must belong to the 8-bit linear RGB lookup range.
+                    # The test font has opaque white interiors and antialiased edges.
+                    lut={round((v/255/12.92 if v/255<=0.04045 else ((v/255+0.055)/1.055)**2.4)*255) for v in range(256)}
+                    colors=set()
+                    for i in range(pages):
+                        raw=(out/'combined'/f'combined_{i:04d}.DDS').read_bytes()[128:]
+                        assert set(raw[3::4])=={255},'DDS alpha changed'
+                        for c in range(3):colors.update(raw[c::4])
+                    assert colors<=lut and {0,255}<=colors and len(colors)>2,'Unexpected DDS RGB transfer'
+                    results['checks'].append('Windows WPF DDS linear RGB and opaque alpha regression')
                 else:
                     results['checks'].append('Windows WPF skipped (non-Windows)')
             finally:

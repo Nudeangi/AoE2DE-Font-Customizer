@@ -9,7 +9,7 @@ import atlas, retention
 from manager import Manager, locked, GROUPS, FAMILIES
 from i18n import T, LANGS, initial_language, save_language
 
-VERSION='Release 1.0.1'
+VERSION='Release 1.0.2'
 BOLD=('Segoe UI',10,'bold')
 UI_PREFS=BASE/'ui_preferences.json'
 FONT_GENERATOR_URL='https://github.com/sgjsakura/AOE2DE-FontGenerator/releases'
@@ -104,6 +104,7 @@ class App:
         row=ttk.Frame(self.frame);row.pack(fill='x',pady=5)
         for k,fn in [('inspect',self.preview),('check',lambda:self.run('check'))]:
             btn=ttk.Button(row,text=self.tr(k),command=fn);btn.pack(side='left',padx=(0,8));self.controls.append((btn,'normal'))
+        ttk.Label(row,text=self.tr('check_hint'),wraplength=340,justify='left').pack(side='left',fill='x',expand=True)
         self.preview_area=ttk.Frame(self.frame);self.preview_area.pack(fill='x')
         self.previewlabel=ttk.Label(self.preview_area,anchor='center');self.cover=ttk.Label(self.preview_area,text='',wraplength=740)
         self.rights_border=tk.Frame(self.frame,highlightthickness=2,borderwidth=0,highlightbackground='#c62828');self.rights_border.pack(fill='x',pady=(6,5))
@@ -129,7 +130,9 @@ class App:
         self.operation_row(self.frame,[('all_apply','apply_all'),('all_restore','restore_all')])
         ttk.Label(self.frame,text=self.tr('note'),wraplength=740).pack(anchor='w',pady=(2,4))
         row=ttk.Frame(self.frame);row.pack(fill='x',pady=(6,2));ttk.Label(row,text=self.tr('backup_title'),font=BOLD).pack(side='left');ttk.Label(row,text=self.tr('backup_suffix')).pack(side='left',padx=(4,0));row=ttk.Frame(self.frame);row.pack(fill='x');ttk.Entry(row,state='readonly',textvariable=self.backup_path).pack(side='left',fill='x',expand=True);btn=ttk.Button(row,text=self.tr('open_backup'),command=self.open_backup);btn.pack(side='left',padx=(8,0));self.controls.append((btn,'normal'))
-        btn=ttk.Button(self.frame,text=self.tr('manage_backups'),command=self.backup_dialog);btn.pack(anchor='e',pady=(3,1));self.controls.append((btn,'normal'))
+        row=ttk.Frame(self.frame);row.pack(anchor='e',pady=(3,1))
+        btn=ttk.Button(row,text=self.tr('saved_results'),command=self.saved_dialog);btn.pack(side='left',padx=(0,8),fill='y');self.controls.append((btn,'normal'))
+        btn=ttk.Button(row,text=self.tr('manage_backups'),command=self.backup_dialog);btn.pack(side='left',fill='y');self.controls.append((btn,'normal'))
         self.progress=ttk.Progressbar(self.frame,mode='determinate',value=0);self.progress.pack(fill='x',pady=5);row=ttk.Frame(self.frame);row.pack(fill='x');self.statuslabel=ttk.Label(row,text=self.tr(self.last_status),wraplength=650);self.statuslabel.pack(side='left',fill='x',expand=True);ttk.Button(row,text=self.tr('details'),command=self.show_details).pack(side='right')
         ttk.Separator(self.frame).pack(fill='x',pady=(7,5))
         footer=ttk.Frame(self.frame);footer.pack(fill='x')
@@ -329,7 +332,47 @@ class App:
         ttk.Button(row,text=self.tr('cancel'),command=d.destroy).pack(side='right')
         ttk.Button(row,text=self.tr('ok'),command=save).pack(side='right',padx=6)
         d.bind('<Escape>',lambda e:d.destroy());d.grab_set();d.wait_window()
-    def run(self,op,include_untracked=False):
+    def saved_dialog(self):
+        if self.busy:return
+        if not self.root.get():self.dialog('root');return
+        try:
+            m=Manager(self.root.get(),log=lambda _:None)
+            with locked(BASE/'Backup'/'.global'),locked(m.store):records=m.list_results()
+        except Exception as e:self.dialog('failed',str(e));return
+        if not records:self.dialog('no_saved_results');return
+        d=tk.Toplevel(self.win);d.title(self.tr('saved_results'));d.transient(self.win)
+        box=ttk.Frame(d,padding=12);box.pack(fill='both',expand=True)
+        ttk.Label(box,text=self.tr('saved_hint'),wraplength=660,justify='left').pack(anchor='w',pady=(0,6))
+        area=ttk.Frame(box);area.pack(fill='both',expand=True)
+        tree=ttk.Treeview(area,columns=('date','font','scope','settings'),show='headings',selectmode='browse',height=7)
+        for col,key,width in [('date','saved_date',145),('font','saved_font',170),('scope','saved_scope',180),('settings','atlas_settings',135)]:
+            tree.heading(col,text=self.tr(key));tree.column(col,width=width,minwidth=70,stretch=True)
+        scroll=ttk.Scrollbar(area,orient='vertical',command=tree.yview);tree.configure(yscrollcommand=scroll.set);scroll.pack(side='right',fill='y');tree.pack(side='left',fill='both',expand=True)
+        horizontal=ttk.Scrollbar(box,orient='horizontal',command=tree.xview);tree.configure(xscrollcommand=horizontal.set);horizontal.pack(fill='x')
+        labels={'ui':'ui_group','combined':'normal','combined_sansserif':'sans'}
+        data=dict(records)
+        for ident,r in records:
+            scope=' / '.join(self.tr(labels[g]) for g in GROUPS if g in r['groups'])
+            cfg=r['settings'];values=f"{cfg.get('scale','—')} / {cfg.get('offset','—')}" if any(g in FAMILIES for g in r['groups']) else '—'
+            tree.insert('', 'end',iid=ident,values=(r['created'],r['font'],scope,values))
+        detail=ttk.Label(box,wraplength=660,justify='left');detail.pack(fill='x',pady=5)
+        row=ttk.Frame(box);row.pack(fill='x')
+        def selection(event=None):
+            sel=tree.selection();apply_btn.config(state='normal' if sel else 'disabled')
+            if sel:
+                r=data[sel[0]];cfg=r['settings'];scope=' / '.join(self.tr(labels[g]) for g in GROUPS if g in r['groups'])
+                extra=''
+                if any(g in FAMILIES for g in r['groups']):extra='\n'+' / '.join(self.tr(k)+': '+str(cfg.get(k,'—')) for k in ('scale','offset','texture','glyph','space'))
+                detail.config(text=r['font']+'\n'+scope+extra)
+        def apply_selected():
+            sel=tree.selection()
+            if not sel:return
+            ident=sel[0];d.destroy();self.run('reapply',saved=(ident,data[ident]['groups']))
+        ttk.Button(row,text=self.tr('cancel'),command=d.destroy).pack(side='right')
+        apply_btn=ttk.Button(row,text=self.tr('saved_apply'),command=apply_selected,state='disabled');apply_btn.pack(side='right',padx=6)
+        tree.bind('<<TreeviewSelect>>',selection);tree.selection_set(records[0][0]);selection()
+        d.bind('<Escape>',lambda e:d.destroy());d.grab_set();d.wait_window()
+    def run(self,op,include_untracked=False,saved=None):
         if self.busy:return
         root=self.root.get();font=self.font.get();cfg=dict(self.atlas_config)
         if not root:self.dialog('root');return
@@ -339,10 +382,13 @@ class App:
             if not self.rights.get():self.dialog('license');return
             if op!='apply_ui' and not selected:self.dialog('bad_settings');return
             if not self.dialog('confirm_all' if op=='apply_all' else 'confirm',confirm=True):return
+        if op=='reapply':
+            if not self.rights.get():self.dialog('license');return
+            if not saved or not self.dialog('saved_confirm',confirm=True):return
         if op.startswith('restore'):
             if not self.dialog({'restore_ui':'restore_ui_confirm','restore_game':'restore_game_confirm','restore_all':'restore_all_confirm'}[op],confirm=True):return
         groups={'apply_ui':('ui',),'apply_game':selected,'apply_all':('ui',)+selected,
-                'restore_ui':('ui',),'restore_game':FAMILIES,'restore_all':GROUPS,'check':GROUPS,'cleanup':()}[op]
+                'restore_ui':('ui',),'restore_game':FAMILIES,'restore_all':GROUPS,'check':GROUPS,'cleanup':(),'reapply':()}[op]
         self.busy=True;self.details=[];self.last_status='busy';self.statuslabel.config(text=self.tr('busy'));self.refresh_controls()
         self.progress.configure(mode='indeterminate',value=0);self.progress.start(12)
         def worker():
@@ -356,6 +402,10 @@ class App:
                         result=manager.cleanup(manual=True,include_untracked=include_untracked)
                         if result:self.q.put(('cleanup_result',result))
                         key='cleaned'
+                    elif op=='reapply':
+                        result=manager.reapply(*saved)
+                        if result:self.q.put(('output',str(result)))
+                        key='applied'
                     elif op.startswith('apply'):
                         result=manager.apply(groups,font,cfg)
                         if result:self.q.put(('output',str(result)))

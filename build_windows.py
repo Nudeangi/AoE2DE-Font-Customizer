@@ -17,8 +17,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 APP = 'AoE2DE_Font_Customizer'
-VERSION = 'Release 1.0.1'
-TAG = 'v1.0.1'
+VERSION = 'Release 1.0.2'
+TAG = 'v1.0.2'
 BUNDLE_DATA = ('AtlasGenerator.cs', 'GenerateAtlas.ps1', 'atlas.py', 'baseline.json', 'atlas_baseline.json')
 BUILD_PINS = ('PyInstaller==6.22.3', 'Pillow==13.0.0', 'fonttools==4.63.0')
 
@@ -400,7 +400,7 @@ def main():
     report=reports/('self_test_'+stamp+'.json')
     proc=subprocess.run([str(test_exe),'--self-test',str(report)],cwd=smoke,env=smoke_env,timeout=600)
     result=json.loads(report.read_text(encoding='utf-8')) if report.exists() else {}
-    required_checks=('Pillow small UI atlas conversion','Windows PowerShell/WPF','process guard regression','Windows live tasklist game guard','build compatibility regression')
+    required_checks=('Pillow small UI atlas conversion','Windows PowerShell/WPF','process guard regression','Windows live tasklist game guard','build compatibility regression','retained-result regression','Windows WPF DDS linear RGB')
     if proc.returncode or result.get('status')!='PASS' or result.get('frozen') is not True or result.get('version')!=VERSION or result.get('pillow')!='13.0.0' or not all(any(required in x for x in result.get('checks',[])) for required in required_checks):
         raise SystemExit('Frozen Windows smoke test failed. See '+str(report))
     for n in ('Backup','Output','settings.json','atlas_settings.json','retention_settings.json','ui_preferences.json'):

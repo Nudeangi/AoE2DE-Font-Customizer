@@ -7,6 +7,9 @@ An unofficial tool for changing system UI and in-game fonts (TTF/OTF) in Age of 
 1. Download the Windows x64 ZIP from Releases, extract it to a writable local folder and run `AoE2DE_Font_Customizer.exe` (no separate Python installation required).
 2. Close the game, check its installation path, select a font, confirm license compliance and apply.
 3. Close the game before switching or restoring fonts. Keep `Backup/` and restore originals before game updates or switching program versions.
+4. To reapply a retained conversion, confirm the font license and select **Load previous conversion**. Only the displayed retained scopes will be reapplied; existing backup/output retention limits still apply.
+
+When upgrading from v1.0.1 or earlier, restore the game originals using the old program first and verify the restoration. Extract v1.0.2 into a new folder. Do not copy old backup/output data into the new folder. Old files may be removed only after the originals have been restored and verified.
 
 Windows 10/11 x64, Windows PowerShell 5.1 and .NET Framework WPF are required. Steam reference build: 26272505; compatibility is checked against managed file hashes. The executable is unsigned; Windows SmartScreen or an additional security scan may appear. Verify the release checksum and do not disable security protection.
 
@@ -23,6 +26,9 @@ On Windows x64 with Python 3.13 x64 installed, close the game and run `Build_Win
 1. Releases에서 Windows x64용 ZIP을 다운로드한 뒤 쓰기 가능한 로컬 폴더에 압축을 해제하고 `AoE2DE_Font_Customizer.exe`를 실행합니다. Python을 별도로 설치할 필요는 없습니다.
 2. 게임 종료 후 설치 경로를 확인하고 폰트를 선택한 뒤 라이선스 준수를 확인하고 적용합니다.
 3. 폰트 전환 및 복구 전 게임을 종료합니다. `Backup/`을 보관하고 게임 업데이트 및 프로그램 버전 교체 전 원본을 복구합니다.
+4. 이전 변환 결과를 다시 적용하려면 폰트 라이선스 준수를 확인하고 **이전 변환 결과 불러오기**에서 선택합니다. 표시된 보관 범위만 재적용되며 기존 백업·생성 결과 보관 제한은 그대로 적용됩니다.
+
+v1.0.1 이하에서 갱신할 때는 기존 프로그램으로 게임 원본을 먼저 복구하고 복구 상태를 확인합니다. v1.0.2는 새 폴더에 압축을 해제하고 기존 백업·생성 결과는 옮기지 않습니다. 기존 파일은 원본 복구가 확인된 뒤에만 삭제할 수 있습니다.
 
 Windows 10/11 x64, Windows PowerShell 5.1 및 .NET Framework WPF가 필요합니다. Steam 기준 빌드: 26272505 (관리 대상 파일 해시 검사). 서명되지 않은 실행 파일이므로 SmartScreen 경고 또는 추가 보안 검사가 표시될 수 있습니다. 배포 체크섬을 확인하고 보안 기능을 끄지 마세요.
 
