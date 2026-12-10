@@ -1,5 +1,12 @@
 # Changelog / 변경 이력
 
+## v1.0.3
+
+- Reduce storage usage by losslessly compressing generated in-game BOX/DDS files in Backup and Output. / Backup 및 Output의 인게임 생성 BOX/DDS 무손실 압축으로 저장 용량 절감.
+- Preserve original backups, system UI resources, the font generator and existing retention policies. / 원본 백업, 시스템 UI 리소스, 폰트 생성기 및 기존 보관 정책 유지.
+- Verify decompressed size and SHA-256 before applying files; extend storage regression tests. / 파일 적용 전 압축 해제 크기 및 SHA-256 검증, 저장 기능 회귀 시험 보강.
+- Use a new program folder after restoring originals with the previous version; no backup migration. / 이전 버전에서 원본 복구 후 새 폴더 사용, 기존 백업 이전 미지원.
+
 ## v1.0.2
 
 - Match the in-game DDS RGB transfer observed in Sakura Iris's original generator output; keep existing glyph geometry, defaults, and alpha. / 사쿠라 원작 생성 결과의 DDS 색 공간 처리에 맞춤. 기존 글리프 계산·기본값·알파 유지.

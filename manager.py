@@ -2,7 +2,7 @@
 import hashlib, json, os, re, shutil, tempfile, time, uuid
 from pathlib import Path
 from contextlib import contextmanager
-import core, atlas, retention
+import core, atlas, retention, storage_codec as storage
 BASE=core.BASE
 ATLAS=json.loads((core.RESOURCES/'atlas_baseline.json').read_text(encoding='utf-8'))
 FAMILIES=('combined','combined_sansserif')
@@ -105,7 +105,7 @@ class Manager:
             if box not in m or len(m)<2:raise ValueError('Incomplete atlas mapping')
             if len(m)>257 or set(m)!={box}|{S+g+f'_{i:04d}.DDS' for i in range(len(m)-1)}:raise ValueError('Invalid atlas page list')
     def validate_state(self,s):
-        if s.get('version')!=2 or s.get('root')!=str(self.root):raise ValueError('Backup belongs to another installation/version.')
+        if s.get('version')!=3 or s.get('storage_trial')!=1 or s.get('root')!=str(self.root):raise ValueError('Incompatible backup format or game path. Restore with the previous version before switching to a new program folder.')
         current=s.get('current')
         if not isinstance(current,dict) or not set(current)<=set(GROUPS):raise ValueError('Invalid backup scope')
         for g,m in current.items():self.validate_map(g,m)
@@ -133,29 +133,30 @@ class Manager:
             for g,m in r['groups'].items():self.validate_map(g,m)
         return s
     def load(self):
-        if not self.mp.exists():
-            core.migrate_legacy(self.legacy)
-        if not self.mp.exists():return {'version':2,'root':str(self.root),'current':{}}
-        s=json.loads(self.mp.read_text(encoding='utf-8'))
-        if s.get('version')==1:
-            old=self.legacy.state()
-            if 'pending' in old:raise RuntimeError('Previous version has interrupted transaction. Restore using Alpha 0.5 first.')
-            original={k:h for k,h in old['original'].items() if h is not None}
-            current={k:h for k,h in old['current'].items() if h is not None}
-            if original!=ORIGINAL['ui'] or current!=self.scan('ui'):raise RuntimeError('Old backup or current UI does not match. Restore with previous version first.')
-            self.validate_map('ui',current)
-            for h in set(original.values())|set(current.values()):self.blob(h)
-            s={'version':2,'root':str(self.root),'current':{'ui':current}}
-            self.save(s);self.log('Migrated verified version 1 backup to version 2.')
-        return self.validate_state(s)
+        # Keep the tested storage schema and reject incompatible backups; no automatic migration.
+        if not self.mp.exists():return {'version':3,'storage_trial':1,'root':str(self.root),'current':{}}
+        return self.validate_state(json.loads(self.mp.read_text(encoding='utf-8')))
     def blob(self,h):
         if not HASH.fullmatch(h):raise ValueError('Invalid blob hash')
         p=self.store/'blobs'/h
-        if digest(p)!=h:raise RuntimeError('Missing/damaged backup: '+h)
+        try:
+            if storage.is_packed(p):
+                if any(h in m.values() for m in ORIGINAL.values()):raise ValueError('Original backup must remain raw')
+                storage.scan(p,h)
+            elif digest(p)!=h:raise ValueError('Hash mismatch')
+        except (OSError,ValueError,storage.zlib.error) as e:raise RuntimeError('Missing/damaged backup: '+h) from e
         return p
-    def stash_file(self,p,h):
+    def blob_size(self,h):
+        p=self.blob(h)
+        return storage.scan(p,h)[0] if storage.is_packed(p) else p.stat().st_size
+    def copy_blob(self,h,target):
+        p=self.blob(h)
+        if storage.is_packed(p):storage.unpack(p,target,h)
+        else:copy_atomic(p,target,h)
+    def stash_file(self,p,h,compress=False):
         dest=self.store/'blobs'/h
         if dest.exists():self.blob(h)
+        elif compress and not any(h in m.values() for m in ORIGINAL.values()):storage.pack(p,dest,h)
         else:copy_atomic(p,dest,h)
         return h
     def stash_bytes(self,b):
@@ -211,7 +212,7 @@ class Manager:
         for i in range(pages):atlas.validate_dds(folder/f'{g}_{i:04d}.DDS',texture)
         result={}
         for n in sorted(expected):
-            p=folder/n;h=digest(p);result[S+n]=self.stash_file(p,h)
+            p=folder/n;h=digest(p);result[S+n]=self.stash_file(p,h,compress=True)
         self.log(f'{g}: {count} mappings, {pages} DDS')
         return result
     def write_groups(self,before,after):
@@ -237,7 +238,7 @@ class Manager:
                 p=paths.get(k,self.root/k)
                 if digest(p)!=a:raise RuntimeError('File changed during write: '+k)
                 if h is None:p.unlink()
-                else:copy_atomic(self.blob(h),p,h)
+                else:self.copy_blob(h,p)
         for g,m in after.items():
             if self.scan(g)!=m:raise RuntimeError('Write verification failed: '+g)
     def commit(self,s,before,after,output=None,record=None,record_id=None):
@@ -249,7 +250,7 @@ class Manager:
             for h in set(m.values())|set(after[g].values()):self.blob(h)
         # Check temporary-copy headroom before changing game files.
         # Conservative: allow all new files while old files are still present.
-        needed=sum(self.blob(h).stat().st_size for g,m in after.items() for k,h in m.items() if before[g].get(k)!=h)
+        needed=sum(self.blob_size(h) for g,m in after.items() for k,h in m.items() if before[g].get(k)!=h)
         if shutil.disk_usage(self.root).free<needed:raise RuntimeError('Insufficient free space for safe file replacement.')
         s['current'].update(before);s['pending']={'before':before,'after':after};self.save(s)
         try:self.write_groups(before,after)
@@ -297,6 +298,7 @@ class Manager:
             if 'ui' in groups:after['ui']=self.prepare_ui(f,self.log)
             families=tuple(g for g in groups if g!='ui')
             if families:
+                storage.safe_directory(BASE/'Output')
                 args=(float(cfg['scale']),float(cfg['offset']),int(cfg['texture']),int(cfg['glyph']),int(cfg['space']))
                 self.log('Atlas source SHA-256: '+source_hash)
                 self.log('Atlas arguments (scale, offset, texture, glyph, space): '+repr(args))
@@ -310,6 +312,11 @@ class Manager:
         self.log('Applying verified files...')
         settings=json.loads((result/'generation.json').read_text(encoding='utf-8')) if result else {}
         record={'font':Path(font).name,'created':time.strftime('%Y-%m-%d %H:%M:%S'),'settings':settings}
+        if result is not None:
+            raw=result
+            result=self.create_packed_output(settings,after)
+            retention.verified_generation(raw)
+            shutil.rmtree(raw)
         self.commit(s,before,after,result,record)
         self.log('Applied: '+Path(font).name+' | '+', '.join(groups))
         self.auto_cleanup()
@@ -331,17 +338,25 @@ class Manager:
                 retention.verified_generation(existing)
                 for g in families:
                     for k,h in after[g].items():
-                        if digest(existing/g/Path(k).name)!=h:raise RuntimeError('Stored generation differs from verified backup: '+k)
+                        p=existing/g/(Path(k).name+storage.SUFFIX)
+                        storage.scan(p,h)
                 return existing
-        # Output may have been cleaned independently of backup operations.
-        # Reconstruct only from already verified blobs, not from the source font.
-        settings=dict(record['settings']);settings['families']=families
+        return self.create_packed_output(record['settings'],after)
+    def create_packed_output(self,settings,after):
+        families=[g for g in FAMILIES if g in after]
+        output=BASE/'Output'
+        if retention.unsafe(output):raise ValueError('Unsafe Output directory')
+        output.mkdir(exist_ok=True)
+        settings=dict(settings);settings['families']=families;settings['storage']='trial-zlib-v1'
         final=output/('Generation_'+time.strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:8])
         staging=Path(tempfile.mkdtemp(prefix='.pending_',dir=output))
         try:
             for g in families:
                 folder=staging/g;folder.mkdir()
-                for k,h in after[g].items():copy_atomic(self.blob(h),folder/Path(k).name,h)
+                for k,h in after[g].items():
+                    p=self.blob(h);dest=folder/(Path(k).name+storage.SUFFIX)
+                    if storage.is_packed(p):copy_atomic(p,dest,digest(p));storage.scan(dest,h)
+                    else:storage.pack(p,dest,h)
             (staging/'generation.json').write_text(json.dumps(settings,ensure_ascii=False,indent=2),encoding='utf-8')
             staging.rename(final)
             try:retention.verified_generation(final)

@@ -9,7 +9,7 @@ import atlas, retention
 from manager import Manager, locked, GROUPS, FAMILIES
 from i18n import T, LANGS, initial_language, save_language
 
-VERSION='Release 1.0.2'
+VERSION='1.0.3'
 BOLD=('Segoe UI',10,'bold')
 UI_PREFS=BASE/'ui_preferences.json'
 FONT_GENERATOR_URL='https://github.com/sgjsakura/AOE2DE-FontGenerator/releases'
@@ -306,7 +306,7 @@ class App:
             try:
                 m=Manager(self.root.get(),log=lambda _:None)
                 if m.mp.exists():
-                    raw=json.loads(m.mp.read_text(encoding='utf-8'));state=m.validate_state(raw) if raw.get('version')==2 else {'current':{}}
+                    raw=json.loads(m.mp.read_text(encoding='utf-8'));state=m.validate_state(raw) if raw.get('version')==3 else {'current':{}}
                 else:state={'current':{}}
                 policy={'enabled':enabled.get(),**{k:'all' if v.get()==self.tr('keep_all') else int(v.get()) for k,v in vs.items()}}
                 info=retention.inventory(m,state,policy)

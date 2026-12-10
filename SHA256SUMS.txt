@@ -1,2 +1,3 @@
 deff0445775b71aa6283620b3e2c2504d6474f197591ff24d2a01af49901c9cb  AoE2DE_Font_Customizer_v1.0.0.zip
 8d82f0594d7915d30768086c5ed05a362244ed5acd028195d3f739f45e5f270d  AoE2DE_Font_Customizer_v1.0.1.zip
+df6d4aa6cc1b4cf6d57e4a881f98e861d3f290e92d04351dd1bb02ffc8e179e2  AoE2DE_Font_Customizer_v1.0.3.zip

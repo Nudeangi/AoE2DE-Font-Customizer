@@ -191,6 +191,13 @@ def test_retained_results():
             result=new().reapply(ident,first);assert snapshot()==first and result.exists();assert retention.verified_generation(result)
             assert all(new().load()['active_outputs'][g]==result.name for g in GROUPS if g!='ui')
             assert hashes=={h:digest(new().blob(h)) for h in hashes}
+            import storage_codec as st
+            for g in GROUPS[1:]:
+                for k,h in first[g].items():
+                    assert st.is_packed(new().blob(h))
+                    assert st.scan(result/g/(Path(k).name+st.SUFFIX),h)[0]==(root/k).stat().st_size
+            # A damaged compressed backup must block replay before touching the game.
+            g=GROUPS[1];h=next(iter(first[g].values()));blob=new().blob(h);saved=blob.read_bytes();blob.write_bytes(saved[:-1]);blocked(lambda:new().reapply(ident,first));assert snapshot()==first;blob.write_bytes(saved)
             # Reusing same output must not duplicate generation registration.
             assert new().reapply(ident,first)==result
             assert new().load()['outputs'].count(result.name)==1
@@ -206,6 +213,47 @@ def test_retained_results():
             policy['backups']=0;new().cleanup(manual=True);assert all(r['groups']==first for _,r in new().list_results())
             new().restore(GROUPS);assert snapshot()==orig and not new().list_results();blocked(lambda:new().reapply(ident,first))
             assert hashes=={h:digest(new().blob(h)) for h in hashes}
+
+
+def test_storage_codec():
+    import storage_codec as st
+    import zlib
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory(prefix='aoe2-storage-test-') as tmp:
+        base=Path(tmp);raw=base/'raw';packed=base/'packed';dest=base/'dest'
+        content=(b'12345678'*131072)+b'END';raw.write_bytes(content);h=hashlib.sha256(content).hexdigest()
+        st.pack(raw,packed,h);assert packed.stat().st_size<raw.stat().st_size
+        st.unpack(packed,dest,h);assert dest.read_bytes()==content
+        good=packed.read_bytes();sentinel=b'unchanged destination';dest.write_bytes(sentinel)
+        def blocked(data,expected=h):
+            packed.write_bytes(data)
+            try:st.unpack(packed,dest,expected)
+            except (ValueError,OSError,zlib.error):pass
+            else:raise AssertionError('Invalid compressed data accepted')
+            assert dest.read_bytes()==sentinel
+            assert not list(base.glob('.aoe2trial_*.tmp'))
+        blocked(good[:-1]);blocked(good+b'trailing');blocked(good+good[st.HEADER.size:])
+        blocked(good[:st.HEADER.size]+b'broken');blocked(good,'0'*64)
+        blocked(st.HEADER.pack(st.MAGIC,st.LIMIT+1,bytes.fromhex(h))+good[st.HEADER.size:])
+        blocked(st.HEADER.pack(st.MAGIC,32,bytes.fromhex(h))+good[st.HEADER.size:])
+        blocked(st.HEADER.pack(st.MAGIC,len(content),bytes.fromhex('0'*64))+good[st.HEADER.size:],'0'*64)
+        packed.write_bytes(good)
+        with patch.object(st.os,'replace',side_effect=OSError('simulated failed replace')):
+            try:st.unpack(packed,dest,h)
+            except OSError:pass
+            else:raise AssertionError('Replace failure ignored')
+        assert dest.read_bytes()==sentinel and not list(base.glob('.aoe2trial_*.tmp'))
+        with patch.object(st,'scan',side_effect=OSError('simulated write/read failure')):
+            try:st.pack(raw,packed,h)
+            except OSError:pass
+            else:raise AssertionError('Verification failure ignored')
+        assert packed.read_bytes()==good and not list(base.glob('.aoe2trial_*.tmp'))
+        if os.name!='nt':
+            link=base/'link';link.symlink_to(packed)
+            try:st.unpack(link,dest,h)
+            except ValueError:pass
+            else:raise AssertionError('Symlink accepted')
+            assert dest.read_bytes()==sentinel
 
 
 def run(report):
@@ -238,6 +286,8 @@ def run(report):
         results['checks'].append('build compatibility regression: reference/different/missing build, managed hashes, backup protection, journaled apply/restore, mid-operation build change')
         test_retained_results()
         results['checks'].append('retained-result regression: real journal, reuse and recreation, original protection, cleanup, stale selection and damaged backup guards')
+        test_storage_codec()
+        results['checks'].append('storage codec regression: bounded lossless zlib, corrupt/trailing/oversize/hash rejection, atomic failure protection')
         if os.name == 'nt':
             # In the frozen smoke test the real EXE name is present in tasklist.
             # Keep AoE2 DE closed while building. This does not touch game files.

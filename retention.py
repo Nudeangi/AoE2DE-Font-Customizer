@@ -38,7 +38,7 @@ def unsafe(p):
     except FileNotFoundError:return False
 
 def verified_generation(p):
-    import atlas
+    import atlas, storage_codec as storage
     if not GEN.fullmatch(p.name) or unsafe(p) or not p.is_dir():raise ValueError('Unsafe generation directory')
     meta=p/'generation.json'
     if unsafe(meta) or not meta.is_file() or meta.stat().st_size>65536:raise ValueError('Invalid generation metadata')
@@ -46,12 +46,25 @@ def verified_generation(p):
     families=data.get('families');pages=data.get('pages_per_family');texture=data.get('texture');glyph=data.get('glyph')
     if not isinstance(families,list) or not families or len(set(families))!=len(families) or not set(families)<={'combined','combined_sansserif'} or type(pages) is not int or not 1<=pages<=256 or texture not in (1024,2048,4096) or type(glyph) is not int or not 8<=glyph<=128:raise ValueError('Unexpected generation metadata')
     if {x.name for x in p.iterdir()}!=set(families)|{'generation.json'}:raise ValueError('Unexpected files in generation directory')
+    packed=data.get('storage')=='trial-zlib-v1'
+    if 'storage' in data and not packed:raise ValueError('Unknown generation storage')
+    suffix=storage.SUFFIX if packed else ''
     for g in families:
         sub=p/g;expected={g+'.box'}|{f'{g}_{i:04d}.DDS' for i in range(pages)}
+        expected={name+suffix for name in expected}
         if unsafe(sub) or not sub.is_dir() or {x.name for x in sub.iterdir()}!=expected or any(unsafe(x) or not x.is_file() for x in sub.iterdir()):raise ValueError('Unexpected files in generation family')
-        count,np,size=atlas.validate_box((sub/(g+'.box')).read_bytes())
+        box=sub/(g+'.box'+suffix)
+        count,np,size=atlas.validate_box(storage.scan(box,capture=storage.BOX_LIMIT,max_size=storage.BOX_LIMIT)[1] if packed else box.read_bytes())
         if np!=pages or size!=glyph or count!=data.get('mappings'):raise ValueError('BOX metadata mismatch')
-        for i in range(pages):atlas.validate_dds(sub/f'{g}_{i:04d}.DDS',texture)
+        for i in range(pages):
+            page=sub/(f'{g}_{i:04d}.DDS'+suffix)
+            if packed:
+                import struct
+                length,header,_=storage.scan(page,capture=128,max_size=128+texture*texture*4)
+                if len(header)!=128:raise ValueError('Truncated DDS')
+                h=struct.unpack('<32I',header)
+                if h[0]!=0x20534444 or h[1]!=124 or h[3:6]!=(texture,texture,texture*4) or h[7]!=1 or h[19:27]!=(32,65,0,32,0xff0000,0xff00,0xff,0xff000000) or length!=128+texture*texture*4:raise ValueError('Invalid packed DDS')
+            else:atlas.validate_dds(page,texture)
     return True
 
 def read_other_refs(m):
@@ -68,10 +81,10 @@ def read_other_refs(m):
             if not state.exists():continue
             if unsafe(state) or not state.is_file():raise ValueError('Unsafe installation manifest')
             data=json.loads(state.read_text(encoding='utf-8'))
-            if data.get('version')==1:continue
+            if data.get('storage_trial')!=1:raise ValueError('Incompatible backup manifest in program directory')
             if 'pending' in data:raise RuntimeError('Another installation has an interrupted transaction; output cleanup refused.')
             out=data.get('outputs',[]);act=data.get('active_outputs',{})
-            if data.get('version')!=2 or not isinstance(out,list) or not isinstance(act,dict) or any(not isinstance(n,str) or not GEN.fullmatch(n) for n in out) or any(n not in out for n in act.values()):raise ValueError('Unrecognized installation manifest')
+            if data.get('version')!=3 or not isinstance(out,list) or not isinstance(act,dict) or any(not isinstance(n,str) or not GEN.fullmatch(n) for n in out) or any(n not in out for n in act.values()):raise ValueError('Unrecognized installation manifest')
             refs.update(out);active.update(act.values())
     return refs,active
 
@@ -121,7 +134,9 @@ def clean(m,s,policy,original,include_untracked=False):
             for p in folder.iterdir():
                 if re.fullmatch(r'[0-9a-f]{64}',p.name) and p.name not in protect and p.is_file() and not unsafe(p):
                     from manager import digest
-                    if digest(p)==p.name:
+                    try:m.blob(p.name)
+                    except (ValueError,RuntimeError,OSError):continue
+                    else:
                         sz=p.stat().st_size;p.unlink();removed_blobs+=1;freed+=sz
     output=core.BASE/'Output'
     info=inventory(m,s,policy)
